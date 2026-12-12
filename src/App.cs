@@ -1,0 +1,357 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Microsoft.VisualBasic.FileIO;
+using WF = System.Windows.Forms;
+
+[assembly: AssemblyTitle("Separador de Ícones")]
+[assembly: AssemblyVersion("1.0.0.0")]
+
+namespace Separador
+{
+    class App : Application
+    {
+        const string Id = "SeparadorIcons", Titulo = "Separador de Ícones";
+        public readonly List<JanelaCaixa> Janelas = new List<JanelaCaixa>();
+        readonly Dictionary<string, KeyValuePair<DateTime, ImageSource>> icones = new Dictionary<string, KeyValuePair<DateTime, ImageSource>>();
+        readonly List<FileSystemWatcher> vigias = new List<FileSystemWatcher>();
+        Config config;
+        WF.NotifyIcon bandeja;
+        DispatcherTimer espera;
+        HwndSource ouvinte;
+        bool nativos;
+
+        [STAThread]
+        static void Main(string[] args)
+        {
+            EventWaitHandle sair = new EventWaitHandle(false, EventResetMode.AutoReset, Id + "Sair");
+            using (Mutex m = new Mutex(false, Id + "Unico"))
+            {
+                bool meu;
+                try { meu = m.WaitOne(args.Contains("--reinicio") ? 10000 : 0); } catch (AbandonedMutexException) { meu = true; }
+                if (args.Contains("--sair"))
+                {
+                    // Sem nenhuma cópia aberta, serve para recuperar os ícones depois de um fecho forçado.
+                    if (meu) { Nativo.MostrarIconesWindows(true); m.ReleaseMutex(); } else sair.Set();
+                    return;
+                }
+                if (!meu) return;
+                try
+                {
+                    App a = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                    ThreadPool.RegisterWaitForSingleObject(sair, delegate { a.Dispatcher.BeginInvoke(new Action(a.Shutdown)); }, null, -1, true);
+                    a.Run();
+                }
+                finally { Nativo.MostrarIconesWindows(true); m.ReleaseMutex(); }
+            }
+        }
+
+        protected override void OnStartup(StartupEventArgs e)
+        {
+            base.OnStartup(e);
+            config = Config.Ler();
+            if (config.Caixas.Count == 0) Organizar();
+            foreach (Caixa c in config.Caixas) Criar(c);
+            Atualizar();
+            Bandeja();
+            Nativo.MostrarIconesWindows(false);
+            // Só depois de arrancar: um erro no arranque deve fechar a app, não deixá-la a meio.
+            DispatcherUnhandledException += delegate(object s, DispatcherUnhandledExceptionEventArgs x) { x.Handled = true; Erro(x.Exception); };
+
+            espera = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+            espera.Tick += delegate { espera.Stop(); Atualizar(); };
+            foreach (string p in new[] { Ambiente.Pessoal, Ambiente.Publico })
+            {
+                if (!Directory.Exists(p)) continue;
+                FileSystemWatcher v = new FileSystemWatcher(p);
+                v.Created += Mudou; v.Deleted += Mudou; v.Changed += Mudou;
+                v.Renamed += delegate(object s, RenamedEventArgs x) { Dispatcher.BeginInvoke(new Action(delegate { Trocar(x.OldFullPath, x.FullPath); })); };
+                v.EnableRaisingEvents = true; vigias.Add(v);
+            }
+
+            // Se o Explorador reiniciar, as caixas perdem a janela a que estavam presas: recomeçar.
+            int barraCriada = Nativo.RegisterWindowMessage("TaskbarCreated");
+            ouvinte = new HwndSource(new HwndSourceParameters(Id) { Width = 0, Height = 0, WindowStyle = 0 });
+            ouvinte.AddHook(delegate(IntPtr h, int msg, IntPtr w, IntPtr l, ref bool t)
+            {
+                if (msg == barraCriada) { Process.Start(Assembly.GetExecutingAssembly().Location, "--reinicio"); Shutdown(); }
+                return IntPtr.Zero;
+            });
+            Microsoft.Win32.SystemEvents.DisplaySettingsChanged += EcraMudou;
+        }
+
+        protected override void OnExit(ExitEventArgs e)
+        {
+            Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= EcraMudou;
+            if (bandeja != null) bandeja.Dispose();
+            base.OnExit(e);
+        }
+
+        void EcraMudou(object s, EventArgs e)
+        {
+            Dispatcher.BeginInvoke(new Action(delegate { foreach (JanelaCaixa j in Janelas) j.DentroDoEcra(); }));
+        }
+
+        void Mudou(object s, FileSystemEventArgs e)
+        {
+            Dispatcher.BeginInvoke(new Action(delegate { espera.Stop(); espera.Start(); }));
+        }
+
+        static void Erro(Exception x) { MessageBox.Show(x.Message, Titulo, MessageBoxButton.OK, MessageBoxImage.Warning); }
+
+        public static void Opcao(ItemCollection c, string texto, Action acao)
+        {
+            MenuItem i = new MenuItem { Header = texto.Replace("_", "__") };
+            i.Click += delegate { acao(); };
+            c.Add(i);
+        }
+
+        // ---- Caixas ----
+
+        /// <summary>Cria as categorias iniciais e coloca-as em grelha.</summary>
+        void Organizar()
+        {
+            string[,] tipos = { { "Música", "musica" }, { "Navegador", "navegador" }, { "Jogos", "jogos" },
+                { "Ficheiros", "ficheiros" }, { "Programas", "programas" }, { "Pastas", "pastas" } };
+            ILookup<string, string> porTipo = Ambiente.Itens().ToLookup(p => Ambiente.Categoria(p));
+            config.Caixas.Clear();
+            for (int i = 0; i < tipos.GetLength(0); i++)
+                config.Caixas.Add(new Caixa { Nome = tipos[i, 0], Tipo = tipos[i, 1], Itens = porTipo[tipos[i, 1]].ToList() });
+            Grelha();
+        }
+
+        /// <summary>Três colunas iguais; em cada linha, todas as caixas têm a mesma altura.</summary>
+        void Grelha()
+        {
+            HashSet<string> ha = new HashSet<string>(Ambiente.Itens(), StringComparer.OrdinalIgnoreCase);
+            Func<Caixa, int> linhas = c => Math.Min(4, Math.Max(1, (c.Itens.Count(x => ha.Contains(x)) + 3) / 4));
+            List<Caixa> ordem = config.Caixas.OrderBy(linhas).ToList();
+            Rect area = SystemParameters.WorkArea;
+            double larg = JanelaCaixa.LarguraPara(4), y = area.Top + 24;
+            int cols = Math.Max(1, Math.Min(3, (int)((area.Width - 36) / (larg + 12))));
+            for (int i = 0; i < ordem.Count; i += cols)
+            {
+                List<Caixa> fila = ordem.Skip(i).Take(cols).ToList();
+                double alt = JanelaCaixa.AlturaPara(fila.Max(linhas));
+                for (int k = 0; k < fila.Count; k++)
+                {
+                    fila[k].X = area.Left + 24 + k * (larg + 12); fila[k].Y = y;
+                    fila[k].Largura = larg; fila[k].Altura = alt;
+                }
+                y += alt + 12;
+            }
+            foreach (JanelaCaixa j in Janelas) { j.Colocar(); j.DentroDoEcra(); }
+            config.Guardar();
+        }
+
+        void Criar(Caixa c)
+        {
+            JanelaCaixa j = new JanelaCaixa(this, c);
+            Janelas.Add(j);
+            if (!nativos) j.Show();
+        }
+
+        public void NovaCaixa()
+        {
+            string n = Pergunta.Texto("Nome da nova caixa", "");
+            if (n == null) return;
+            Rect a = SystemParameters.WorkArea;
+            Caixa c = new Caixa { Nome = n, Largura = JanelaCaixa.LarguraPara(4), Altura = JanelaCaixa.AlturaPara(1) };
+            c.X = a.Left + (a.Width - c.Largura) / 2; c.Y = a.Top + (a.Height - c.Altura) / 2;
+            config.Caixas.Add(c); Criar(c); Guardar();
+        }
+
+        public void ApagarCaixa(JanelaCaixa j)
+        {
+            if (Janelas.Count == 1) { MessageBox.Show("Esta é a única caixa. Cria outra antes de a apagar.", Titulo); return; }
+            Janelas.Remove(j); config.Caixas.Remove(j.Dados); j.Close();
+            (config.Caixas.FirstOrDefault(c => c.Tipo == "ficheiros") ?? config.Caixas[0]).Itens.AddRange(j.Dados.Itens);
+            Guardar(); Atualizar();
+        }
+
+        public void Guardar() { config.Guardar(); }
+
+        static bool Igual(string a, string b) { return String.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
+
+        public void Atualizar()
+        {
+            List<string> existem = Ambiente.Itens();
+            HashSet<string> ha = new HashSet<string>(existem, StringComparer.OrdinalIgnoreCase);
+            HashSet<string> postos = new HashSet<string>(config.Caixas.SelectMany(c => c.Itens), StringComparer.OrdinalIgnoreCase);
+            bool novos = false;
+            foreach (string p in existem.Where(x => !postos.Contains(x)))
+            {
+                string t = Ambiente.Categoria(p);
+                (config.Caixas.FirstOrDefault(c => c.Tipo == t) ?? config.Caixas.FirstOrDefault(c => c.Tipo == "ficheiros") ?? config.Caixas[0]).Itens.Add(p);
+                novos = true;
+            }
+            if (novos) Guardar();
+            // Um atalho que desaparece mantém o lugar: os instaladores apagam-nos e voltam a criá-los.
+            foreach (JanelaCaixa j in Janelas) j.Mostrar(j.Dados.Itens.Where(x => ha.Contains(x)).ToList());
+        }
+
+        public void Mover(string p, JanelaCaixa destino, int pos)
+        {
+            string antes = destino.ItemEm(pos);
+            if (antes != null && Igual(antes, p)) return;
+            foreach (Caixa c in config.Caixas) c.Itens.RemoveAll(x => Igual(x, p));
+            List<string> l = destino.Dados.Itens;
+            int i = antes == null ? -1 : l.FindIndex(x => Igual(x, antes));
+            l.Insert(i < 0 ? l.Count : i, p);
+            Guardar(); Atualizar();
+        }
+
+        void Trocar(string velho, string novo)
+        {
+            if (!config.Caixas.Any(c => c.Itens.Any(x => Igual(x, novo))) || Igual(velho, novo))
+                foreach (Caixa c in config.Caixas)
+                {
+                    int i = c.Itens.FindIndex(x => Igual(x, velho));
+                    if (i >= 0) { c.Itens[i] = novo; Guardar(); }
+                }
+            Atualizar();
+        }
+
+        // ---- Ficheiros ----
+
+        public ImageSource Icone(string p)
+        {
+            // A Reciclagem muda de imagem (cheia/vazia), por isso nunca fica em cache.
+            DateTime d = Ambiente.Virtual(p) ? DateTime.UtcNow : File.GetLastWriteTimeUtc(p);
+            KeyValuePair<DateTime, ImageSource> k;
+            if (icones.TryGetValue(p, out k) && k.Key == d) return k.Value;
+            ImageSource i = Nativo.Imagem(p, 96);
+            if (i != null) icones[p] = new KeyValuePair<DateTime, ImageSource>(d, i);
+            return i;
+        }
+
+        public void Executar(string f, string args)
+        {
+            try { Process.Start(new ProcessStartInfo(f, args) { UseShellExecute = true }); }
+            catch (System.ComponentModel.Win32Exception x) { if (x.NativeErrorCode != 1223) Erro(x); }
+        }
+
+        public void Abrir(string p)
+        {
+            if (Ambiente.Virtual(p)) Executar("explorer.exe", p); else Executar(p, "");
+        }
+
+        public void Receber(string[] f, bool mover, JanelaCaixa destino, int pos)
+        {
+            foreach (string o in f)
+            {
+                string d = o, dir = Path.GetDirectoryName(o);
+                if (dir == null) continue;
+                if (!Igual(dir, Ambiente.Pessoal) && !Igual(dir, Ambiente.Publico))
+                {
+                    d = Path.Combine(Ambiente.Pessoal, Path.GetFileName(o));
+                    try
+                    {
+                        if (Directory.Exists(o))
+                        {
+                            if (mover) FileSystem.MoveDirectory(o, d, UIOption.AllDialogs); else FileSystem.CopyDirectory(o, d, UIOption.AllDialogs);
+                        }
+                        else if (mover) FileSystem.MoveFile(o, d, UIOption.AllDialogs);
+                        else FileSystem.CopyFile(o, d, UIOption.AllDialogs);
+                    }
+                    catch (OperationCanceledException) { continue; }
+                    catch (Exception x) { Erro(x); continue; }
+                }
+                Mover(d, destino, pos);
+                if (pos < int.MaxValue) pos++;
+            }
+        }
+
+        public void MudarNome(string p)
+        {
+            string atual = Ambiente.Nome(p), n = Pergunta.Texto("Novo nome", atual);
+            if (n == null || n == atual) return;
+            string ext = Path.GetFileName(p).Substring(atual.Length);
+            try
+            {
+                if (Directory.Exists(p)) FileSystem.RenameDirectory(p, n); else FileSystem.RenameFile(p, n + ext);
+            }
+            catch (Exception x) { Erro(x); }
+        }
+
+        public void Reciclar(string p)
+        {
+            try
+            {
+                if (Directory.Exists(p)) FileSystem.DeleteDirectory(p, UIOption.AllDialogs, RecycleOption.SendToRecycleBin);
+                else FileSystem.DeleteFile(p, UIOption.AllDialogs, RecycleOption.SendToRecycleBin);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception x) { Erro(x); }
+        }
+
+        // ---- Ícone junto ao relógio ----
+
+        static string Arranque { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "Separador de Icones.lnk"); } }
+
+        void Bandeja()
+        {
+            WF.ContextMenuStrip m = new WF.ContextMenuStrip();
+            m.Items.Add("Nova caixa", null, delegate { NovaCaixa(); });
+            m.Items.Add("Alinhar em grelha", null, delegate { Grelha(); });
+            WF.ToolStripMenuItem ver = new WF.ToolStripMenuItem("Mostrar ícones normais do Windows");
+            ver.Click += delegate
+            {
+                nativos = !nativos; ver.Checked = nativos;
+                Nativo.MostrarIconesWindows(nativos);
+                foreach (JanelaCaixa j in Janelas) if (nativos) j.Hide(); else j.Show();
+            };
+            m.Items.Add(ver);
+            WF.ToolStripMenuItem arr = new WF.ToolStripMenuItem("Iniciar com o Windows") { Checked = File.Exists(Arranque) };
+            arr.Click += delegate
+            {
+                try
+                {
+                    if (File.Exists(Arranque)) File.Delete(Arranque);
+                    else
+                    {
+                        dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+                        dynamic a = sh.CreateShortcut(Arranque);
+                        a.TargetPath = Assembly.GetExecutingAssembly().Location; a.Save();
+                    }
+                }
+                catch (Exception x) { Erro(x); }
+                arr.Checked = File.Exists(Arranque);
+            };
+            m.Items.Add(arr);
+            m.Items.Add("Reorganizar tudo por categorias", null, delegate
+            {
+                if (MessageBox.Show("Isto volta às seis caixas iniciais e apaga a tua organização atual. Os ficheiros não são mexidos.",
+                    Titulo, MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
+                foreach (JanelaCaixa j in Janelas) j.Close();
+                Janelas.Clear(); Organizar();
+                foreach (Caixa c in config.Caixas) Criar(c);
+                Atualizar();
+            });
+            m.Items.Add(new WF.ToolStripSeparator());
+            m.Items.Add("Sair", null, delegate { Shutdown(); });
+            bandeja = new WF.NotifyIcon { Text = Titulo, ContextMenuStrip = m, Icon = Desenho(), Visible = true };
+        }
+
+        static System.Drawing.Icon Desenho()
+        {
+            using (System.Drawing.Bitmap b = new System.Drawing.Bitmap(32, 32))
+            {
+                using (System.Drawing.Graphics g = System.Drawing.Graphics.FromImage(b))
+                    foreach (int x in new[] { 3, 18 })
+                        foreach (int y in new[] { 3, 18 })
+                            g.FillRectangle(x == 3 && y == 3 ? System.Drawing.Brushes.DeepSkyBlue : System.Drawing.Brushes.Gainsboro, x, y, 11, 11);
+                return System.Drawing.Icon.FromHandle(b.GetHicon());
+            }
+        }
+    }
+}

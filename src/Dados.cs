@@ -25,12 +25,13 @@ namespace Separador
         public List<Caixa> Caixas { get; set; }
         public bool IniciarComWindows { get; set; }
         public bool MusicaVisivel { get; set; }
+        public bool Bordas { get; set; }
         /// <summary>Posição do leitor de música; negativa enquanto não tiver lugar.</summary>
         public double MusicaX { get; set; }
         public double MusicaY { get; set; }
         public double MusicaLargura { get; set; }
         public double MusicaAltura { get; set; }
-        public Config() { Caixas = new List<Caixa>(); MusicaVisivel = true; MusicaX = MusicaY = Double.MinValue;
+        public Config() { Caixas = new List<Caixa>(); MusicaVisivel = true; Bordas = true; MusicaX = MusicaY = Double.MinValue;
             MusicaLargura = JanelaCaixa.LarguraPara(4); MusicaAltura = JanelaCaixa.AlturaPara(1); }
 
         static string Ficheiro { get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "caixas.json"); } }

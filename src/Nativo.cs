@@ -52,6 +52,13 @@ namespace Separador
             finally { Marshal.FreeHGlobal(p); }
         }
 
+        /// <summary>O Windows desenha um contorno próprio nas janelas de cantos redondos.</summary>
+        public static void Contorno(Window w, bool ligado)
+        {
+            int cor = ligado ? -1 : -2;
+            DwmSetWindowAttribute(new WindowInteropHelper(w).Handle, 34, ref cor, 4);
+        }
+
         static readonly IntPtr Fundo = new IntPtr(1);
 
         static IntPtr VistaAmbiente()

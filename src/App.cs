@@ -27,7 +27,7 @@ namespace Separador
         JanelaMusica musica;
         Config config;
         WF.NotifyIcon bandeja;
-        WF.ToolStripMenuItem menuMusica;
+        WF.ToolStripMenuItem menuMusica, menuBordas;
         DispatcherTimer espera;
         HwndSource ouvinte;
         bool nativos;
@@ -186,6 +186,20 @@ namespace Separador
         {
             config.MusicaX = musica.Left; config.MusicaY = musica.Top;
             config.MusicaLargura = musica.Width; config.MusicaAltura = musica.Height; Guardar();
+        }
+
+        public void AplicarBorda(Window w)
+        {
+            ((Border)w.Content).BorderBrush = config.Bordas ? JanelaCaixa.Linha : Brushes.Transparent;
+            Nativo.Contorno(w, config.Bordas);
+        }
+
+        public void AlternarBordas()
+        {
+            config.Bordas = !config.Bordas; Guardar();
+            menuBordas.Checked = config.Bordas;
+            foreach (JanelaCaixa j in Janelas) AplicarBorda(j);
+            AplicarBorda(musica);
         }
 
         public void AlternarMusica()
@@ -368,6 +382,9 @@ namespace Separador
             menuMusica = new WF.ToolStripMenuItem("Leitor de música") { Checked = config.MusicaVisivel };
             menuMusica.Click += delegate { AlternarMusica(); };
             m.Items.Add(menuMusica);
+            menuBordas = new WF.ToolStripMenuItem("Bordas") { Checked = config.Bordas };
+            menuBordas.Click += delegate { AlternarBordas(); };
+            m.Items.Add(menuBordas);
             WF.ToolStripMenuItem arr = new WF.ToolStripMenuItem("Iniciar com o Windows") { Checked = File.Exists(Arranque) };
             arr.Click += delegate
             {

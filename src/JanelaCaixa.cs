@@ -90,6 +90,7 @@ namespace Separador
             App.Opcao(m.Items, "Mudar nome da caixa", MudarNome);
             App.Opcao(m.Items, "Nova caixa", app.NovaCaixa);
             App.Opcao(m.Items, "Ordenar por nome", Ordenar);
+            App.Opcao(m.Items, "Ligar ou desligar bordas", app.AlternarBordas);
             m.Items.Add(new Separator());
             App.Opcao(m.Items, "Apagar caixa (os ícones ficam)", delegate { app.ApagarCaixa(this); });
             fundo.ContextMenu = m;
@@ -102,7 +103,7 @@ namespace Separador
             };
             DragLeave += delegate { fundo.Background = Normal; };
             Drop += Largar;
-            SourceInitialized += delegate { DentroDoEcra(this); Nativo.PrenderAoAmbiente(this); };
+            SourceInitialized += delegate { DentroDoEcra(this); Nativo.PrenderAoAmbiente(this); app.AplicarBorda(this); };
         }
 
         static DragDropEffects Efeito(DragEventArgs e)

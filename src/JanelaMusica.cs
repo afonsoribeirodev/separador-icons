@@ -132,6 +132,7 @@ namespace Separador
             };
             Content = fundo;
             fundo.ContextMenu = new ContextMenu();
+            App.Opcao(fundo.ContextMenu.Items, "Ligar ou desligar bordas", app.AlternarBordas);
             App.Opcao(fundo.ContextMenu.Items, "Esconder leitor de música", app.AlternarMusica);
             fundo.MouseLeftButtonDown += delegate
             {
@@ -140,7 +141,7 @@ namespace Separador
                 JanelaCaixa.DentroDoEcra(this);
                 app.GuardarMusica();
             };
-            SourceInitialized += delegate { JanelaCaixa.DentroDoEcra(this); Nativo.PrenderAoAmbiente(this); };
+            SourceInitialized += delegate { JanelaCaixa.DentroDoEcra(this); Nativo.PrenderAoAmbiente(this); app.AplicarBorda(this); };
             relogio.Tick += delegate { Ler(); };
             IsVisibleChanged += delegate { if (IsVisible) { relogio.Start(); Ler(); } else relogio.Stop(); };
             Closed += delegate { relogio.Stop(); };

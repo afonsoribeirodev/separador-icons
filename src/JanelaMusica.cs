@@ -118,7 +118,18 @@ namespace Separador
             ScaleTransform escala = new ScaleTransform();
             tudo.LayoutTransform = escala;
             tudo.VerticalAlignment = VerticalAlignment.Center;
-            SizeChanged += delegate { escala.ScaleX = escala.ScaleY = Math.Min(ActualHeight / JanelaCaixa.AlturaPara(1), ActualWidth / 320); };
+            SizeChanged += delegate
+            {
+                // Janela alta: capa em cima e controlos por baixo. Janela larga: lado a lado.
+                bool alta = ActualHeight > ActualWidth;
+                double e = alta ? Math.Min(ActualWidth / 230, ActualHeight / 300) : Math.Min(ActualHeight / JanelaCaixa.AlturaPara(1), ActualWidth / 320);
+                escala.ScaleX = escala.ScaleY = e;
+                capa.Width = capa.Height = alta ? Math.Min((ActualWidth - 2) / e - 30, (ActualHeight - 2) / e - 150) : 106;
+                DockPanel.SetDock(capa, alta ? Dock.Top : Dock.Left);
+                dados.Margin = alta ? new Thickness(0, 10, 0, 0) : new Thickness(14, 0, 0, 0);
+                tudo.VerticalAlignment = alta ? VerticalAlignment.Stretch : VerticalAlignment.Center;
+                titulo.TextAlignment = artista.TextAlignment = alta ? TextAlignment.Center : TextAlignment.Left;
+            };
             Content = fundo;
             fundo.ContextMenu = new ContextMenu();
             App.Opcao(fundo.ContextMenu.Items, "Esconder leitor de música", app.AlternarMusica);

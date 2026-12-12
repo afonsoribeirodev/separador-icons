@@ -26,8 +26,8 @@ namespace Separador
         Point inicio;
         Border premido;
 
-        static readonly Brush Normal = Cor(0x0C, 255, 255, 255), Alvo = Cor(0x38, 255, 255, 255);
-        static readonly Brush Linha = Cor(0x38, 255, 255, 255), Realce = Cor(0x26, 255, 255, 255);
+        static readonly Brush Normal = Cor(0x01, 0, 0, 0), Alvo = Cor(0x28, 255, 255, 255);
+        static readonly Brush Linha = Cor(0x18, 255, 255, 255), Realce = Cor(0x1C, 255, 255, 255);
 
         static Brush Cor(byte a, byte r, byte g, byte b)
         {

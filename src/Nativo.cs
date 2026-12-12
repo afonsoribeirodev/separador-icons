@@ -40,7 +40,7 @@ namespace Separador
         {
             int redondo = 2;
             DwmSetWindowAttribute(h, 33, ref redondo, 4);
-            ACCENT a = new ACCENT { estado = 4, flags = 0, cor = 0x01FFFFFF };
+            ACCENT a = new ACCENT { estado = 4, flags = 0, cor = 0x01000000 };
             int t = Marshal.SizeOf(a);
             IntPtr p = Marshal.AllocHGlobal(t);
             try

@@ -24,8 +24,10 @@ namespace Separador
         public readonly List<JanelaCaixa> Janelas = new List<JanelaCaixa>();
         readonly Dictionary<string, KeyValuePair<DateTime, ImageSource>> icones = new Dictionary<string, KeyValuePair<DateTime, ImageSource>>();
         readonly List<FileSystemWatcher> vigias = new List<FileSystemWatcher>();
+        JanelaMusica musica;
         Config config;
         WF.NotifyIcon bandeja;
+        WF.ToolStripMenuItem menuMusica;
         DispatcherTimer espera;
         HwndSource ouvinte;
         bool nativos;
@@ -62,8 +64,17 @@ namespace Separador
             if (config.Caixas.Count == 0) Organizar();
             foreach (Caixa c in config.Caixas) Criar(c);
             Atualizar();
+            if (config.MusicaX == Double.MinValue) LugarDaMusica();
+            musica = new JanelaMusica(this) { Left = config.MusicaX, Top = config.MusicaY,
+                Width = config.MusicaLargura, Height = config.MusicaAltura };
+            if (config.MusicaVisivel) musica.Show();
+            if (config.IniciarComWindows) AplicarArranque();
             Bandeja();
             Nativo.MostrarIconesWindows(false);
+            // No arranque do PC o ambiente de trabalho pode ainda estar a carregar e voltar a mostrar os ícones.
+            DispatcherTimer outra = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+            outra.Tick += delegate { outra.Stop(); Nativo.MostrarIconesWindows(nativos); };
+            outra.Start();
             // Só depois de arrancar: um erro no arranque deve fechar a app, não deixá-la a meio.
             DispatcherUnhandledException += delegate(object s, DispatcherUnhandledExceptionEventArgs x) { x.Handled = true; Erro(x.Exception); };
 
@@ -98,7 +109,7 @@ namespace Separador
 
         void EcraMudou(object s, EventArgs e)
         {
-            Dispatcher.BeginInvoke(new Action(delegate { foreach (JanelaCaixa j in Janelas) j.DentroDoEcra(); }));
+            Dispatcher.BeginInvoke(new Action(delegate { foreach (Window j in Todas) JanelaCaixa.DentroDoEcra(j); }));
         }
 
         void Mudou(object s, FileSystemEventArgs e)
@@ -149,8 +160,39 @@ namespace Separador
                 }
                 y += alt + 12;
             }
-            foreach (JanelaCaixa j in Janelas) { j.Colocar(); j.DentroDoEcra(); }
+            foreach (JanelaCaixa j in Janelas) { j.Colocar(); JanelaCaixa.DentroDoEcra(j); }
+            LugarDaMusica();
+            if (musica != null) { musica.Left = config.MusicaX; musica.Top = config.MusicaY; }
             config.Guardar();
+        }
+
+        /// <summary>À direita da grelha, se couber; senão, por baixo.</summary>
+        void LugarDaMusica()
+        {
+            Rect area = SystemParameters.WorkArea;
+            double x = config.Caixas.Max(c => c.X + c.Largura) + 12;
+            bool cabe = x + config.MusicaLargura <= area.Right;
+            config.MusicaX = cabe ? x : area.Left + 24;
+            config.MusicaY = cabe ? config.Caixas.Min(c => c.Y) : config.Caixas.Max(c => c.Y + c.Altura) + 12;
+            Guardar();
+        }
+
+        public IEnumerable<Window> Todas
+        {
+            get { return musica != null && config.MusicaVisivel ? Janelas.Concat(new Window[] { musica }) : Janelas; }
+        }
+
+        public void GuardarMusica()
+        {
+            config.MusicaX = musica.Left; config.MusicaY = musica.Top;
+            config.MusicaLargura = musica.Width; config.MusicaAltura = musica.Height; Guardar();
+        }
+
+        public void AlternarMusica()
+        {
+            config.MusicaVisivel = !config.MusicaVisivel; Guardar();
+            menuMusica.Checked = config.MusicaVisivel;
+            if (config.MusicaVisivel && !nativos) musica.Show(); else musica.Hide();
         }
 
         void Criar(Caixa c)
@@ -298,6 +340,18 @@ namespace Separador
 
         static string Arranque { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "Separador de Icones.lnk"); } }
 
+        void AplicarArranque()
+        {
+            try
+            {
+                if (!config.IniciarComWindows) { File.Delete(Arranque); return; }
+                dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+                dynamic a = sh.CreateShortcut(Arranque);
+                a.TargetPath = Assembly.GetExecutingAssembly().Location; a.Save();
+            }
+            catch (Exception x) { Erro(x); }
+        }
+
         void Bandeja()
         {
             WF.ContextMenuStrip m = new WF.ContextMenuStrip();
@@ -308,23 +362,17 @@ namespace Separador
             {
                 nativos = !nativos; ver.Checked = nativos;
                 Nativo.MostrarIconesWindows(nativos);
-                foreach (JanelaCaixa j in Janelas) if (nativos) j.Hide(); else j.Show();
+                foreach (Window j in Todas) if (nativos) j.Hide(); else j.Show();
             };
             m.Items.Add(ver);
+            menuMusica = new WF.ToolStripMenuItem("Leitor de música") { Checked = config.MusicaVisivel };
+            menuMusica.Click += delegate { AlternarMusica(); };
+            m.Items.Add(menuMusica);
             WF.ToolStripMenuItem arr = new WF.ToolStripMenuItem("Iniciar com o Windows") { Checked = File.Exists(Arranque) };
             arr.Click += delegate
             {
-                try
-                {
-                    if (File.Exists(Arranque)) File.Delete(Arranque);
-                    else
-                    {
-                        dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
-                        dynamic a = sh.CreateShortcut(Arranque);
-                        a.TargetPath = Assembly.GetExecutingAssembly().Location; a.Save();
-                    }
-                }
-                catch (Exception x) { Erro(x); }
+                config.IniciarComWindows = !File.Exists(Arranque);
+                Guardar(); AplicarArranque();
                 arr.Checked = File.Exists(Arranque);
             };
             m.Items.Add(arr);

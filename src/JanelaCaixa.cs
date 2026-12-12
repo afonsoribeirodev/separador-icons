@@ -26,8 +26,8 @@ namespace Separador
         Point inicio;
         Border premido;
 
-        static readonly Brush Normal = Cor(0x01, 0, 0, 0), Alvo = Cor(0x28, 255, 255, 255);
-        static readonly Brush Linha = Cor(0x18, 255, 255, 255), Realce = Cor(0x1C, 255, 255, 255);
+        public static readonly Brush Normal = Cor(0x01, 0, 0, 0), Alvo = Cor(0x28, 255, 255, 255);
+        public static readonly Brush Linha = Cor(0x18, 255, 255, 255), Realce = Cor(0x1C, 255, 255, 255);
 
         static Brush Cor(byte a, byte r, byte g, byte b)
         {
@@ -58,8 +58,8 @@ namespace Separador
             {
                 if (e.ClickCount == 2) { MudarNome(); return; }
                 DragMove();
-                Encaixar();
-                DentroDoEcra(); GuardarPosicao();
+                Encaixar(this, app.Todas);
+                DentroDoEcra(this); GuardarPosicao();
             };
             DockPanel.SetDock(barra, Dock.Top);
 
@@ -102,7 +102,7 @@ namespace Separador
             };
             DragLeave += delegate { fundo.Background = Normal; };
             Drop += Largar;
-            SourceInitialized += delegate { DentroDoEcra(); Nativo.PrenderAoAmbiente(this); };
+            SourceInitialized += delegate { DentroDoEcra(this); Nativo.PrenderAoAmbiente(this); };
         }
 
         static DragDropEffects Efeito(DragEventArgs e)
@@ -220,11 +220,19 @@ namespace Separador
         }
 
         /// <summary>Alinha com as caixas vizinhas, se estiverem perto; senão, com a grelha.</summary>
-        void Encaixar()
+        public static void Encaixar(Window w, IEnumerable<Window> todas)
         {
-            List<JanelaCaixa> o = app.Janelas.Where(j => j != this).ToList();
-            Left = Perto(Left, o.SelectMany(j => new[] { j.Left, j.Left + j.Width + Grelha, j.Left - Width - Grelha }));
-            Top = Perto(Top, o.SelectMany(j => new[] { j.Top, j.Top + j.Height + Grelha, j.Top - Height - Grelha }));
+            List<Window> o = todas.Where(j => j != w).ToList();
+            w.Left = Perto(w.Left, o.SelectMany(j => new[] { j.Left, j.Left + j.Width + Grelha, j.Left - w.Width - Grelha }));
+            w.Top = Perto(w.Top, o.SelectMany(j => new[] { j.Top, j.Top + j.Height + Grelha, j.Top - w.Height - Grelha }));
+        }
+
+        /// <summary>Ao redimensionar, alinha a margem direita e a de baixo com as das outras janelas.</summary>
+        public static void EncaixarTamanho(Window w, IEnumerable<Window> todas)
+        {
+            List<Window> o = todas.Where(j => j != w).ToList();
+            w.Width = Math.Max(w.MinWidth, Perto(w.Left + w.Width, o.SelectMany(j => new[] { j.Left + j.Width, j.Left - Grelha })) - w.Left);
+            w.Height = Math.Max(w.MinHeight, Perto(w.Top + w.Height, o.SelectMany(j => new[] { j.Top + j.Height, j.Top - Grelha })) - w.Top);
         }
 
         static double Perto(double v, IEnumerable<double> linhas)
@@ -235,11 +243,11 @@ namespace Separador
 
         public void Colocar() { Left = Dados.X; Top = Dados.Y; Width = Dados.Largura; Height = Dados.Altura; }
 
-        public void DentroDoEcra()
+        public static void DentroDoEcra(Window w)
         {
             double l = SystemParameters.VirtualScreenLeft, t = SystemParameters.VirtualScreenTop;
-            Left = Math.Max(l, Math.Min(Left, l + SystemParameters.VirtualScreenWidth - Width));
-            Top = Math.Max(t, Math.Min(Top, t + SystemParameters.VirtualScreenHeight - Topo * 2));
+            w.Left = Math.Max(l, Math.Min(w.Left, l + SystemParameters.VirtualScreenWidth - w.Width));
+            w.Top = Math.Max(t, Math.Min(w.Top, t + SystemParameters.VirtualScreenHeight - Topo * 2));
         }
 
         void GuardarPosicao()

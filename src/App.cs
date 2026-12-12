@@ -184,6 +184,7 @@ namespace Separador
 
         public void GuardarMusica()
         {
+            if (musica.WindowState != WindowState.Normal) return;
             config.MusicaX = musica.Left; config.MusicaY = musica.Top;
             config.MusicaLargura = musica.Width; config.MusicaAltura = musica.Height; Guardar();
         }

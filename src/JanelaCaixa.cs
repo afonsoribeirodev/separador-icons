@@ -256,6 +256,7 @@ namespace Separador
 
         void GuardarPosicao()
         {
+            if (WindowState != WindowState.Normal) return;
             Dados.X = Left; Dados.Y = Top; Dados.Largura = Width; Dados.Altura = Height; app.Guardar();
         }
     }

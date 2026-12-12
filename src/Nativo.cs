@@ -96,6 +96,13 @@ namespace Separador
 
         static IntPtr ManterNoFundo(IntPtr h, int msg, IntPtr w, IntPtr l, ref bool tratado)
         {
+            if (msg == 5)
+            {
+                // Outros programas podem minimizar tudo. Presa ao ambiente de trabalho, a janela viraria
+                // uma barrinha no fundo do ecrã; assim fica só invisível até ser reposta.
+                int oculta = w.ToInt64() == 1 ? 1 : 0;
+                DwmSetWindowAttribute(h, 13, ref oculta, 4);
+            }
             if (msg == 0x46)
             {
                 WINDOWPOS p = (WINDOWPOS)Marshal.PtrToStructure(l, typeof(WINDOWPOS));

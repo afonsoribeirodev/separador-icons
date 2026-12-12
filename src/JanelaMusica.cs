@@ -114,6 +114,8 @@ namespace Separador
             canto.DragCompleted += delegate { JanelaCaixa.EncaixarTamanho(this, app.Todas); app.GuardarMusica(); };
             Grid corpo = new Grid(); corpo.Children.Add(tudo); corpo.Children.Add(canto);
             fundo.Child = corpo;
+            canto.IsEnabled = !app.Bloqueado;
+            app.BloqueioMudou += delegate { canto.IsEnabled = !app.Bloqueado; };
             // Capa, texto e botões crescem juntos com a janela.
             ScaleTransform escala = new ScaleTransform();
             tudo.LayoutTransform = escala;
@@ -136,6 +138,7 @@ namespace Separador
             App.Opcao(fundo.ContextMenu.Items, "Esconder leitor de música", app.AlternarMusica);
             fundo.MouseLeftButtonDown += delegate
             {
+                if (app.Bloqueado) return;
                 DragMove();
                 JanelaCaixa.Encaixar(this, app.Todas);
                 JanelaCaixa.DentroDoEcra(this);

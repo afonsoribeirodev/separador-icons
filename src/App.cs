@@ -188,6 +188,10 @@ namespace Separador
             config.MusicaLargura = musica.Width; config.MusicaAltura = musica.Height; Guardar();
         }
 
+        /// <summary>Com as posições bloqueadas, as janelas não se arrastam nem mudam de tamanho; os ícones continuam a mover-se.</summary>
+        public bool Bloqueado { get { return config.Bloqueado; } }
+        public event Action BloqueioMudou;
+
         public void AplicarBorda(Window w)
         {
             ((Border)w.Content).BorderBrush = config.Bordas ? JanelaCaixa.Linha : Brushes.Transparent;
@@ -385,6 +389,14 @@ namespace Separador
             menuBordas = new WF.ToolStripMenuItem("Bordas") { Checked = config.Bordas };
             menuBordas.Click += delegate { AlternarBordas(); };
             m.Items.Add(menuBordas);
+            WF.ToolStripMenuItem bloquear = new WF.ToolStripMenuItem("Bloquear posições") { Checked = config.Bloqueado };
+            bloquear.Click += delegate
+            {
+                config.Bloqueado = !config.Bloqueado; Guardar();
+                bloquear.Checked = config.Bloqueado;
+                if (BloqueioMudou != null) BloqueioMudou();
+            };
+            m.Items.Add(bloquear);
             WF.ToolStripMenuItem arr = new WF.ToolStripMenuItem("Iniciar com o Windows") { Checked = File.Exists(Arranque) };
             arr.Click += delegate
             {

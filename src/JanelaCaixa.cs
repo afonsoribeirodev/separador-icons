@@ -57,6 +57,7 @@ namespace Separador
             barra.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
             {
                 if (e.ClickCount == 2) { MudarNome(); return; }
+                if (app.Bloqueado) return;
                 DragMove();
                 Encaixar(this, app.Todas);
                 DentroDoEcra(this); GuardarPosicao();
@@ -94,6 +95,8 @@ namespace Separador
             m.Items.Add(new Separator());
             App.Opcao(m.Items, "Apagar caixa (os ícones ficam)", delegate { app.ApagarCaixa(this); });
             fundo.ContextMenu = m;
+            app.BloqueioMudou += delegate { canto.IsEnabled = !app.Bloqueado; barra.Cursor = app.Bloqueado ? Cursors.Arrow : Cursors.SizeAll; };
+            canto.IsEnabled = !app.Bloqueado; barra.Cursor = app.Bloqueado ? Cursors.Arrow : Cursors.SizeAll;
 
             AllowDrop = true;
             DragOver += delegate(object s, DragEventArgs e)

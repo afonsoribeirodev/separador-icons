@@ -26,6 +26,7 @@ namespace Separador
         public bool IniciarComWindows { get; set; }
         public bool MusicaVisivel { get; set; }
         public bool Bordas { get; set; }
+        public bool Bloqueado { get; set; }
         /// <summary>Posição do leitor de música; negativa enquanto não tiver lugar.</summary>
         public double MusicaX { get; set; }
         public double MusicaY { get; set; }

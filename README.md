@@ -6,12 +6,18 @@ Os ficheiros não saem do sítio. A app esconde os ícones normais enquanto est�
 
 ## Instalar
 
+Corre `Instalar Separador de Icones.exe`. Não precisa de administrador. Fica no menu Iniciar e desinstala-se nas Definições do Windows.
+
+Com a app aberta, clicar outra vez no ícone mostra as definições.
+
+## Compilar
+
 ```powershell
 powershell -ExecutionPolicy Bypass -File compilar.ps1
-.\SeparadorIcons.exe
+& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" instalador.iss
 ```
 
-Usa o compilador que já vem com o Windows.
+A app usa o compilador que já vem com o Windows. O instalador precisa do [Inno Setup 6](https://jrsoftware.org/isinfo.php) e fica em `instalador/`.
 
 ## Usar
 

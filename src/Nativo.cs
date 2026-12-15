@@ -59,6 +59,14 @@ namespace Separador
             DwmSetWindowAttribute(new WindowInteropHelper(w).Handle, 34, ref cor, 4);
         }
 
+        public static void TituloEscuro(Window w)
+        {
+            int sim = 1;
+            DwmSetWindowAttribute(new WindowInteropHelper(w).Handle, 20, ref sim, 4);
+        }
+
+        [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int pid);
+
         static readonly IntPtr Fundo = new IntPtr(1);
 
         static IntPtr VistaAmbiente()

@@ -14,7 +14,8 @@ using Microsoft.VisualBasic.FileIO;
 using WF = System.Windows.Forms;
 
 [assembly: AssemblyTitle("Separador de Ícones")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyProduct("Separador de Ícones")]
+[assembly: AssemblyVersion("1.1.0.0")]
 
 namespace Separador
 {
@@ -27,7 +28,7 @@ namespace Separador
         JanelaMusica musica;
         Config config;
         WF.NotifyIcon bandeja;
-        WF.ToolStripMenuItem menuMusica, menuBordas;
+        JanelaDefinicoes definicoes;
         DispatcherTimer espera;
         HwndSource ouvinte;
         bool nativos;
@@ -36,6 +37,7 @@ namespace Separador
         static void Main(string[] args)
         {
             EventWaitHandle sair = new EventWaitHandle(false, EventResetMode.AutoReset, Id + "Sair");
+            EventWaitHandle abrir = new EventWaitHandle(false, EventResetMode.AutoReset, Id + "Abrir");
             using (Mutex m = new Mutex(false, Id + "Unico"))
             {
                 bool meu;
@@ -46,11 +48,13 @@ namespace Separador
                     if (meu) { Nativo.MostrarIconesWindows(true); m.ReleaseMutex(); } else sair.Set();
                     return;
                 }
-                if (!meu) return;
+                // Já está aberta: clicar no ícone mostra as definições.
+                if (!meu) { Nativo.AllowSetForegroundWindow(-1); abrir.Set(); return; }
                 try
                 {
                     App a = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                     ThreadPool.RegisterWaitForSingleObject(sair, delegate { a.Dispatcher.BeginInvoke(new Action(a.Shutdown)); }, null, -1, true);
+                    ThreadPool.RegisterWaitForSingleObject(abrir, delegate { a.Dispatcher.BeginInvoke(new Action(a.Definicoes)); }, null, -1, false);
                     a.Run();
                 }
                 finally { Nativo.MostrarIconesWindows(true); m.ReleaseMutex(); }
@@ -61,7 +65,8 @@ namespace Separador
         {
             base.OnStartup(e);
             config = Config.Ler();
-            if (config.Caixas.Count == 0) Organizar();
+            bool primeira = config.Caixas.Count == 0;
+            if (primeira) Organizar();
             foreach (Caixa c in config.Caixas) Criar(c);
             Atualizar();
             if (config.MusicaX == Double.MinValue) LugarDaMusica();
@@ -98,6 +103,7 @@ namespace Separador
                 return IntPtr.Zero;
             });
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged += EcraMudou;
+            if (primeira) Definicoes();
         }
 
         protected override void OnExit(ExitEventArgs e)
@@ -141,7 +147,7 @@ namespace Separador
         }
 
         /// <summary>Três colunas iguais; em cada linha, todas as caixas têm a mesma altura.</summary>
-        void Grelha()
+        public void Grelha()
         {
             HashSet<string> ha = new HashSet<string>(Ambiente.Itens(), StringComparer.OrdinalIgnoreCase);
             Func<Caixa, int> linhas = c => Math.Min(4, Math.Max(1, (c.Itens.Count(x => ha.Contains(x)) + 3) / 4));
@@ -202,7 +208,6 @@ namespace Separador
         public void AlternarBordas()
         {
             config.Bordas = !config.Bordas; Guardar();
-            menuBordas.Checked = config.Bordas;
             foreach (JanelaCaixa j in Janelas) AplicarBorda(j);
             AplicarBorda(musica);
         }
@@ -210,7 +215,6 @@ namespace Separador
         public void AlternarMusica()
         {
             config.MusicaVisivel = !config.MusicaVisivel; Guardar();
-            menuMusica.Checked = config.MusicaVisivel;
             if (config.MusicaVisivel && !nativos) musica.Show(); else musica.Hide();
         }
 
@@ -371,65 +375,88 @@ namespace Separador
             catch (Exception x) { Erro(x); }
         }
 
+        public event Action OpcoesMudaram;
+        public bool IniciaComWindows { get { return File.Exists(Arranque); } }
+        public bool MusicaVisivel { get { return config.MusicaVisivel; } }
+        public bool Bordas { get { return config.Bordas; } }
+        public bool Nativos { get { return nativos; } }
+        public ImageSource IconeApp
+        {
+            get { return System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(Desenho().Handle, Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions()); }
+        }
+
+        public void AlternarArranque()
+        {
+            config.IniciarComWindows = !IniciaComWindows;
+            Guardar(); AplicarArranque();
+        }
+
+        public void AlternarBloqueio()
+        {
+            config.Bloqueado = !config.Bloqueado; Guardar();
+            if (BloqueioMudou != null) BloqueioMudou();
+        }
+
+        public void AlternarNativos()
+        {
+            nativos = !nativos;
+            Nativo.MostrarIconesWindows(nativos);
+            foreach (Window j in Todas) if (nativos) j.Hide(); else j.Show();
+        }
+
+        public void Reorganizar()
+        {
+            if (MessageBox.Show("Isto volta às seis caixas iniciais e apaga a tua organização atual. Os ficheiros não são mexidos.",
+                Titulo, MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
+            foreach (JanelaCaixa j in Janelas) j.Close();
+            Janelas.Clear(); Organizar();
+            foreach (Caixa c in config.Caixas) Criar(c);
+            Atualizar();
+        }
+
+        public void Definicoes()
+        {
+            if (definicoes == null)
+            {
+                definicoes = new JanelaDefinicoes(this);
+                definicoes.Closed += delegate { definicoes = null; };
+                definicoes.Show();
+            }
+            definicoes.WindowState = WindowState.Normal;
+            definicoes.Activate();
+        }
+
         void Bandeja()
         {
             WF.ContextMenuStrip m = new WF.ContextMenuStrip();
+            List<Action> vistos = new List<Action>();
+            Action<string, Func<bool>, Action> opcao = delegate(string nome, Func<bool> ler, Action alternar)
+            {
+                WF.ToolStripMenuItem i = new WF.ToolStripMenuItem(nome);
+                i.Click += delegate { alternar(); if (OpcoesMudaram != null) OpcoesMudaram(); };
+                vistos.Add(delegate { i.Checked = ler(); });
+                m.Items.Add(i);
+            };
+            m.Items.Add("Definições", null, delegate { Definicoes(); });
+            m.Items.Add(new WF.ToolStripSeparator());
             m.Items.Add("Nova caixa", null, delegate { NovaCaixa(); });
             m.Items.Add("Alinhar em grelha", null, delegate { Grelha(); });
-            WF.ToolStripMenuItem ver = new WF.ToolStripMenuItem("Mostrar ícones normais do Windows");
-            ver.Click += delegate
-            {
-                nativos = !nativos; ver.Checked = nativos;
-                Nativo.MostrarIconesWindows(nativos);
-                foreach (Window j in Todas) if (nativos) j.Hide(); else j.Show();
-            };
-            m.Items.Add(ver);
-            menuMusica = new WF.ToolStripMenuItem("Leitor de música") { Checked = config.MusicaVisivel };
-            menuMusica.Click += delegate { AlternarMusica(); };
-            m.Items.Add(menuMusica);
-            menuBordas = new WF.ToolStripMenuItem("Bordas") { Checked = config.Bordas };
-            menuBordas.Click += delegate { AlternarBordas(); };
-            m.Items.Add(menuBordas);
-            WF.ToolStripMenuItem bloquear = new WF.ToolStripMenuItem("Bloquear posições") { Checked = config.Bloqueado };
-            bloquear.Click += delegate
-            {
-                config.Bloqueado = !config.Bloqueado; Guardar();
-                bloquear.Checked = config.Bloqueado;
-                if (BloqueioMudou != null) BloqueioMudou();
-            };
-            m.Items.Add(bloquear);
-            WF.ToolStripMenuItem arr = new WF.ToolStripMenuItem("Iniciar com o Windows") { Checked = File.Exists(Arranque) };
-            arr.Click += delegate
-            {
-                config.IniciarComWindows = !File.Exists(Arranque);
-                Guardar(); AplicarArranque();
-                arr.Checked = File.Exists(Arranque);
-            };
-            m.Items.Add(arr);
-            m.Items.Add("Reorganizar tudo por categorias", null, delegate
-            {
-                if (MessageBox.Show("Isto volta às seis caixas iniciais e apaga a tua organização atual. Os ficheiros não são mexidos.",
-                    Titulo, MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
-                foreach (JanelaCaixa j in Janelas) j.Close();
-                Janelas.Clear(); Organizar();
-                foreach (Caixa c in config.Caixas) Criar(c);
-                Atualizar();
-            });
+            opcao("Mostrar ícones normais do Windows", () => nativos, AlternarNativos);
+            opcao("Leitor de música", () => config.MusicaVisivel, AlternarMusica);
+            opcao("Bordas", () => config.Bordas, AlternarBordas);
+            opcao("Bloquear posições", () => config.Bloqueado, AlternarBloqueio);
+            opcao("Iniciar com o Windows", () => IniciaComWindows, AlternarArranque);
+            m.Items.Add("Reorganizar tudo por categorias", null, delegate { Reorganizar(); });
             m.Items.Add(new WF.ToolStripSeparator());
             m.Items.Add("Sair", null, delegate { Shutdown(); });
+            m.Opening += delegate { foreach (Action a in vistos) a(); };
             bandeja = new WF.NotifyIcon { Text = Titulo, ContextMenuStrip = m, Icon = Desenho(), Visible = true };
+            bandeja.MouseDoubleClick += delegate { Definicoes(); };
         }
 
         static System.Drawing.Icon Desenho()
         {
-            using (System.Drawing.Bitmap b = new System.Drawing.Bitmap(32, 32))
-            {
-                using (System.Drawing.Graphics g = System.Drawing.Graphics.FromImage(b))
-                    foreach (int x in new[] { 3, 18 })
-                        foreach (int y in new[] { 3, 18 })
-                            g.FillRectangle(x == 3 && y == 3 ? System.Drawing.Brushes.DeepSkyBlue : System.Drawing.Brushes.Gainsboro, x, y, 11, 11);
-                return System.Drawing.Icon.FromHandle(b.GetHicon());
-            }
+            return System.Drawing.Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location);
         }
     }
 }

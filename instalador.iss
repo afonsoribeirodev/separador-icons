@@ -5,7 +5,7 @@
 [Setup]
 AppId={{6B0C1C5E-5B0B-4C0E-9C55-2E7D0B6A41F3}
 AppName={#Nome}
-AppVersion=1.1.0
+AppVersion=1.2.0
 AppPublisher=Afonso Ribeiro
 DefaultDirName={localappdata}\Programs\Separador de Icones
 PrivilegesRequired=lowest

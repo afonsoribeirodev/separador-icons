@@ -15,7 +15,7 @@ using WF = System.Windows.Forms;
 
 [assembly: AssemblyTitle("Separador de Ícones")]
 [assembly: AssemblyProduct("Separador de Ícones")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
 
 namespace Separador
 {
@@ -146,15 +146,34 @@ namespace Separador
             Grelha();
         }
 
-        /// <summary>Três colunas iguais; em cada linha, todas as caixas têm a mesma altura.</summary>
+        /// <summary>Colunas iguais, e em cada fila todas as caixas com a mesma altura. Usa as colunas que forem precisas para caber no ecrã.</summary>
         public void Grelha()
         {
             HashSet<string> ha = new HashSet<string>(Ambiente.Itens(), StringComparer.OrdinalIgnoreCase);
-            Func<Caixa, int> linhas = c => Math.Min(4, Math.Max(1, (c.Itens.Count(x => ha.Contains(x)) + 3) / 4));
-            List<Caixa> ordem = config.Caixas.OrderBy(linhas).ToList();
             Rect area = SystemParameters.WorkArea;
-            double larg = JanelaCaixa.LarguraPara(4), y = area.Top + 24;
-            int cols = Math.Max(1, Math.Min(3, (int)((area.Width - 36) / (larg + 12))));
+            double larg = JanelaCaixa.LarguraPara(4);
+            double livre = area.Width - 36 - (config.MusicaVisivel ? config.MusicaLargura + 12 : 0);
+            int maxCols = Math.Max(1, (int)(livre / (larg + 12)));
+            List<Caixa> ordem = null;
+            Func<Caixa, int> linhas = null;
+            int cols = 1;
+            // Se nem com todas as colunas couber, encurta as caixas mais altas; o resto vê-se com a roda do rato.
+            for (int limite = 5; limite >= 1; limite--)
+            {
+                int l = limite;
+                linhas = c => Math.Min(l, Math.Max(1, (c.Itens.Count(x => ha.Contains(x)) + 3) / 4));
+                ordem = config.Caixas.OrderBy(linhas).ToList();
+                bool coube = false;
+                for (cols = Math.Min(3, maxCols); cols <= maxCols; cols++)
+                {
+                    double total = 24;
+                    for (int i = 0; i < ordem.Count; i += cols) total += JanelaCaixa.AlturaPara(ordem.Skip(i).Take(cols).Max(linhas)) + 12;
+                    if (total <= area.Height) { coube = true; break; }
+                }
+                if (coube) break;
+                cols = maxCols;
+            }
+            double y = area.Top + 24;
             for (int i = 0; i < ordem.Count; i += cols)
             {
                 List<Caixa> fila = ordem.Skip(i).Take(cols).ToList();
@@ -167,7 +186,9 @@ namespace Separador
                 y += alt + 12;
             }
             foreach (JanelaCaixa j in Janelas) { j.Colocar(); JanelaCaixa.DentroDoEcra(j); }
-            LugarDaMusica();
+            // O leitor fica onde a pessoa o pôs, a não ser que tape alguma caixa.
+            Rect leitor = new Rect(Math.Max(-1e6, config.MusicaX), Math.Max(-1e6, config.MusicaY), config.MusicaLargura, config.MusicaAltura);
+            if (config.MusicaX == Double.MinValue || config.Caixas.Any(c => leitor.IntersectsWith(new Rect(c.X, c.Y, c.Largura, c.Altura)))) LugarDaMusica();
             if (musica != null) { musica.Left = config.MusicaX; musica.Top = config.MusicaY; }
             config.Guardar();
         }
